@@ -53,6 +53,12 @@ interface ScannedApp {
   detection_evidence: string;
   already_added: boolean;
 }
+interface ScanReport {
+  apps: ScannedApp[];
+  dirs: string[];
+  lnk_found: number;
+  lnk_parsed: number;
+}
 interface AppDto {
   id: string;
   bundle_id: string;
@@ -234,7 +240,7 @@ let logs: LogDto[] = [];
 let currentAppId: string | null = null;
 let currentConfig: ConfigDto | null = null;
 let currentExePath = "";
-let scanResults: ScannedApp[] = [];
+let scanResults: ScanReport = { apps: [], dirs: [], lnk_found: 0, lnk_parsed: 0 };
 let confirmAppId: string | null = null;
 // 通用确认弹窗的用途：restart（应用运行中，退出并重新启动）/ remove（移除应用记录）。
 let confirmMode: "restart" | "remove" | null = null;
@@ -346,7 +352,7 @@ $("scan-search").addEventListener("input", renderScan);
 async function rescan(): Promise<void> {
   try {
     clearModalError("add-error");
-    scanResults = await invoke<ScannedApp[]>("scan_apps", {});
+    scanResults = await invoke<ScanReport>("scan_apps", {});
     renderScan();
   } catch (err) {
     showModalError("add-error", err instanceof Error ? err.message : String(err));
@@ -356,12 +362,22 @@ async function rescan(): Promise<void> {
 function renderScan(): void {
   const q = ($("scan-search") as HTMLInputElement).value.trim().toLowerCase();
   const list = $("scan-list") as HTMLUListElement;
-  const filtered = scanResults.filter(
+  const filtered = scanResults.apps.filter(
     (a) =>
       !q ||
       a.display_name.toLowerCase().includes(q) ||
       a.bundle_id.toLowerCase().includes(q),
   );
+  if (filtered.length === 0) {
+    if (scanResults.apps.length === 0) {
+      // 扫描到了 0 个应用：把统计打出来，空结果也能定位。
+      const dirs = scanResults.dirs.map((d) => esc(d)).join("<br>");
+      list.innerHTML = `<li class="scan-empty">没有扫描到应用（扫描了 ${scanResults.lnk_found} 个快捷方式，解析出 ${scanResults.lnk_parsed} 个目标）。<br>扫描目录：<br>${dirs || "（无）"}<br>可以把 .exe 直接拖进来，或在下方粘贴路径手动添加。</li>`;
+    } else {
+      list.innerHTML = `<li class="scan-empty">没有匹配的应用。</li>`;
+    }
+    return;
+  }
   list.innerHTML = filtered
     .map(
       (a) => `<li class="scan-row">

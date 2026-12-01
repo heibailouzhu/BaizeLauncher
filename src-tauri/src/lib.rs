@@ -114,7 +114,7 @@ fn get_db_status(state: tauri::State<'_, AppState>) -> Result<commands::DbStatus
 fn scan_apps(
     state: tauri::State<'_, AppState>,
     dirs: Option<Vec<String>>,
-) -> Result<Vec<scanner::ScannedApp>, String> {
+) -> Result<scanner::ScanReport, String> {
     commands::handle_scan_apps(&state, dirs)
 }
 

@@ -1,6 +1,6 @@
 # 自动发版：推一个 v 开头的 tag（如 v0.1.0），GitHub 就会
-# 在 Mac 机器上编 .dmg、在 Windows 机器上编 NSIS 安装包，
-# 编完自动建一个 Release，把两个安装包挂上去。
+# 在 Mac 机器上编 .dmg、在 Windows 机器上编 NSIS 安装包 + 一个
+# 免安装的便携版 exe，编完自动建一个 Release，把三个包都挂上去。
 # 用法：
 #   git tag v0.1.0
 #   git push origin v0.1.0
@@ -94,10 +94,21 @@ jobs:
           }
           Get-ChildItem src-tauri\target\release\bundle\nsis\*.exe
 
+      # 便携版：不经安装直接双击运行的 exe（需本机有 WebView2，Win10/11 自带 Edge 即有）。
+      # 注意：它是同一个二进制，main.rs 的 windows_subsystem 属性让它也不弹命令行窗口。
+      - name: 准备便携版 exe
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          Copy-Item src-tauri\target\release\baize-launcher.exe "src-tauri\target\release\BaizeLauncher_${tag}_x64.exe"
+          Get-ChildItem src-tauri\target\release\BaizeLauncher_*_x64.exe
+
       - uses: actions/upload-artifact@v4
         with:
           name: BaizeLauncher-Windows
-          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/BaizeLauncher_*_x64.exe
           if-no-files-found: error
 
   release:

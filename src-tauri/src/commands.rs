@@ -23,7 +23,7 @@ use crate::detector::detect;
 use crate::launcher::{self, LaunchedPids, RunningStatus};
 use crate::prober;
 use crate::redact;
-use crate::scanner::{self, ScannedApp};
+use crate::scanner;
 use crate::secret_store::{keychain_ref_for, SecretStore};
 #[cfg(not(target_os = "macos"))]
 use crate::secret_store::secret_store_for_platform;
@@ -162,20 +162,86 @@ pub fn handle_get_db_status(state: &AppState) -> Result<DbStatus, String> {
 pub fn handle_scan_apps(
     state: &AppState,
     dirs: Option<Vec<String>>,
-) -> Result<Vec<ScannedApp>, String> {
+) -> Result<scanner::ScanReport, String> {
     let dirs: Vec<PathBuf> = match dirs {
         Some(d) if !d.is_empty() => d.iter().map(PathBuf::from).collect(),
         _ => state.scan_dirs(),
     };
-    let mut apps = scanner::scan_dirs(&dirs);
-    for app in &mut apps {
+    let mut report = scanner::scan_dirs_with_report(&dirs);
+    for app in &mut report.apps {
         app.already_added = state
             .db
             .get_app_by_bundle_id(&app.bundle_id)
             .map_err(|e| e.to_string())?
             .is_some();
     }
-    Ok(apps)
+    Ok(report)
+}
+
+/// 规范化手动输入的路径：去首尾空白、去 Explorer「复制路径」带的一对双引号。
+fn normalize_manual_path(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    while s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
+        s = s[1..s.len() - 1].trim().to_string();
+    }
+    s
+}
+
+/// 把手动输入解析成最终要添加的路径：.lnk 解析到目标 .exe；文件夹里只有
+/// 一个 .exe 时直接用它；其余原样返回。
+fn resolve_add_path(cleaned: &str) -> Result<PathBuf, String> {
+    let path = PathBuf::from(cleaned);
+    if path
+        .extension()
+        .map(|e| e.eq_ignore_ascii_case("lnk"))
+        .unwrap_or(false)
+    {
+        let bytes =
+            std::fs::read(&path).map_err(|e| format!("读快捷方式失败 {cleaned}：{e}"))?;
+        let base = path.parent().map(|p| p.to_path_buf());
+        let target = scanner::parse_lnk_target_with_base(&bytes, base.as_deref()).ok_or_else(
+            || format!("无法解析快捷方式 {cleaned} 的目标（不是指向 .exe 的快捷方式？）"),
+        )?;
+        return Ok(target);
+    }
+    if path.is_dir() {
+        let mut exes: Vec<PathBuf> = std::fs::read_dir(&path)
+            .map_err(|e| format!("读文件夹失败 {cleaned}：{e}"))?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_file()
+                    && p.extension()
+                        .map(|e| e.eq_ignore_ascii_case("exe"))
+                        .unwrap_or(false)
+            })
+            .collect();
+        exes.sort();
+        match exes.len() {
+            0 => {
+                return Err(format!(
+                    "文件夹 {cleaned} 里没有 .exe，请直接指向 .exe 文件（如 C:\\Program Files\\Cursor\\Cursor.exe）"
+                ));
+            }
+            1 => return Ok(exes.into_iter().next().unwrap()),
+            n => {
+                let names: Vec<String> = exes
+                    .iter()
+                    .take(5)
+                    .map(|p| {
+                        p.file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default()
+                    })
+                    .collect();
+                return Err(format!(
+                    "文件夹 {cleaned} 里有 {n} 个 .exe，请直接指向要添加的那一个：{}",
+                    names.join("、")
+                ));
+            }
+        }
+    }
+    Ok(path)
 }
 
 /// 前端/CLI 传给 add_app 的应用 DTO（入库后的完整行 + 运行状态）。
@@ -270,9 +336,10 @@ pub fn handle_get_app(state: &AppState, app_id: &str) -> Result<AppDto, String> 
 /// 添加应用：`.app` 解析 Info.plist；可执行文件路径按 CLI 处理。
 /// 已存在（同 bundle id）时返回已有的行（already_added=true），不重复插。
 pub fn handle_add_app(state: &AppState, app_path: &str) -> Result<AppDto, String> {
-    let path = PathBuf::from(app_path);
+    let cleaned = normalize_manual_path(app_path);
+    let path = resolve_add_path(&cleaned)?;
     if !path.exists() {
-        return Err(format!("路径不存在：{app_path}"));
+        return Err(format!("路径不存在：{cleaned}"));
     }
     let is_app_bundle = path
         .extension()
@@ -284,8 +351,12 @@ pub fn handle_add_app(state: &AppState, app_path: &str) -> Result<AppDto, String
         .unwrap_or(false);
     let (bundle_id, display_name, app_path, executable_path, version, icon_cache_path) =
         if is_app_bundle {
-            let scanned = scanner::parse_app(&path)
-                .ok_or_else(|| format!("无法解析 {app_path} 的 Info.plist（缺 CFBundleIdentifier？）"))?;
+            let scanned = scanner::parse_app(&path).ok_or_else(|| {
+                format!(
+                    "无法解析 {} 的 Info.plist（缺 CFBundleIdentifier？）",
+                    path.display()
+                )
+            })?;
             (
                 scanned.bundle_id,
                 scanned.display_name,
@@ -297,8 +368,9 @@ pub fn handle_add_app(state: &AppState, app_path: &str) -> Result<AppDto, String
         } else if is_exe {
             // Windows：.exe 走扫描同一路解析（身份即 exe 路径，
             // app_path 为安装目录，残留清理按目录匹配子进程）。
-            let scanned = scanner::parse_app(&path)
-                .ok_or_else(|| format!("无法解析 {app_path}（不是可用的 .exe？）"))?;
+            let scanned = scanner::parse_app(&path).ok_or_else(|| {
+                format!("无法解析 {}（不是可用的 .exe？）", path.display())
+            })?;
             (
                 scanned.bundle_id,
                 scanned.display_name,
@@ -310,7 +382,10 @@ pub fn handle_add_app(state: &AppState, app_path: &str) -> Result<AppDto, String
         } else {
             // CLI：以可执行文件方式添加（设计文档 6.1）。
             if !path.is_file() {
-                return Err(format!("不是 .app 也不是可执行文件：{app_path}"));
+                return Err(format!(
+                    "不是 .app 也不是可执行文件：{}",
+                    path.display()
+                ));
             }
             let stem = path
                 .file_stem()
@@ -1168,6 +1243,49 @@ mod tests {
             AppState::open_with_secrets(&db_path, Box::new(DevFileSecretStore::new(&secrets_path)))
                 .unwrap();
         (dir, state)
+    }
+
+    #[test]
+    fn manual_add_strips_quotes_around_path() {
+        // Explorer「复制路径」会给路径包一对双引号，粘贴进来要能直接加。
+        assert_eq!(
+            normalize_manual_path(r#""C:\Program Files\Cursor\Cursor.exe""#),
+            r"C:\Program Files\Cursor\Cursor.exe"
+        );
+        assert_eq!(normalize_manual_path("  /bin/true  "), "/bin/true");
+        let (_dir, state) = test_state();
+        let app = handle_add_app(&state, r#""/bin/true""#).unwrap();
+        assert_eq!(app.executable_path, "/bin/true");
+    }
+
+    #[test]
+    fn manual_add_resolves_lnk_and_folders() {
+        use std::fs;
+        // .lnk：解析到目标 exe（夹具指向 C:\Program Files\Cursor\Cursor.exe）。
+        let lnk = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/StartMenu/Cursor.lnk");
+        assert_eq!(
+            resolve_add_path(&lnk.to_string_lossy()).unwrap(),
+            PathBuf::from(r"C:\Program Files\Cursor\Cursor.exe")
+        );
+        // 文件夹：只有一个 .exe 时直接用它；没有时报错；多个时报错并列出。
+        let dir = TempDir::new().unwrap();
+        let one = dir.path().join("only");
+        fs::create_dir_all(&one).unwrap();
+        fs::write(one.join("tool.exe"), b"MZ").unwrap();
+        assert_eq!(
+            resolve_add_path(&one.to_string_lossy()).unwrap(),
+            one.join("tool.exe")
+        );
+        let empty = dir.path().join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        assert!(resolve_add_path(&empty.to_string_lossy()).is_err());
+        let many = dir.path().join("many");
+        fs::create_dir_all(&many).unwrap();
+        fs::write(many.join("a.exe"), b"MZ").unwrap();
+        fs::write(many.join("b.exe"), b"MZ").unwrap();
+        let err = resolve_add_path(&many.to_string_lossy()).unwrap_err();
+        assert!(err.contains("a.exe") && err.contains("b.exe"), "{err}");
     }
 
     #[test]

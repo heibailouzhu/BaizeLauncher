@@ -1,3 +1,7 @@
+#![cfg_attr(
+    all(not(debug_assertions), target_os = "windows"),
+    windows_subsystem = "windows"
+)]
 //! baize-launcher 二进制入口。
 //!
 //! - 启用 `tauri-app`（默认）：启动 Tauri v2 桌面应用。
@@ -77,10 +81,16 @@ fn main() -> anyhow::Result<()> {
             let dirs = opt(&args, "--dirs").map(|d| {
                 d.split(':').map(str::to_string).collect::<Vec<_>>()
             });
-            let apps = baize_launcher::commands::handle_scan_apps(&state, dirs)
+            let report = baize_launcher::commands::handle_scan_apps(&state, dirs)
                 .map_err(|e| anyhow::anyhow!("scan 失败：{e}"))?;
-            println!("扫描到 {} 个应用：", apps.len());
-            for a in &apps {
+            println!(
+                "扫描到 {} 个应用（目录 {} 个，快捷方式 {} 个，解析出目标 {} 个）：",
+                report.apps.len(),
+                report.dirs.len(),
+                report.lnk_found,
+                report.lnk_parsed
+            );
+            for a in &report.apps {
                 println!(
                     "- {} [{}] {} v{} | 框架推测：{}（{}）{}",
                     a.display_name,

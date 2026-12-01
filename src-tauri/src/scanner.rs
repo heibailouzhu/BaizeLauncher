@@ -149,12 +149,20 @@ pub fn read_plist_text(plist_path: &Path) -> Option<String> {
     String::from_utf8(output.stdout).ok()
 }
 
-/// 解析一个 Windows 快捷方式（.lnk，MS-SHLLINK）：只读 LinkInfo 里的
-/// LocalBasePath（IsUnicode 时读 Unicode 版偏移），返回目标路径。
-/// 纯函数，不碰系统、不调 PowerShell，本机用 tests/fixtures/StartMenu/
-/// 的两个夹具验证；真机上的真实快捷方式靠 Windows 构建后实扫验证。
-/// LinkInfo 里没有本地路径（如纯网络快捷方式）时返回 None。
+/// 解析一个 Windows 快捷方式（.lnk，MS-SHLLINK）：优先读 LinkInfo 里的
+/// LocalBasePath（IsUnicode 时读 Unicode 版偏移）；拿不到时回退到
+/// StringData 里的相对路径（按快捷方式所在目录解析），并展开 %VAR%
+/// 环境变量。纯函数，不碰系统、不调 PowerShell，本机用
+/// tests/fixtures/StartMenu/ 的两个夹具验证；真机上的真实快捷方式靠
+/// Windows 构建后实扫验证。LinkInfo 里没有本地路径（如纯网络快捷方式）
+/// 且无相对路径时返回 None。
 pub fn parse_lnk_target(bytes: &[u8]) -> Option<PathBuf> {
+    parse_lnk_target_with_base(bytes, None)
+}
+
+/// 带基准目录的 .lnk 解析：相对路径按快捷方式所在目录解析。
+/// `base_dir` 为 None 时只认绝对路径（LinkInfo 的 LocalBasePath）。
+pub fn parse_lnk_target_with_base(bytes: &[u8], base_dir: Option<&Path>) -> Option<PathBuf> {
     if bytes.len() < 76 {
         return None;
     }
@@ -166,9 +174,6 @@ pub fn parse_lnk_target(bytes: &[u8]) -> Option<PathBuf> {
     let has_id_list = flags & 0x1 != 0;
     let has_link_info = flags & 0x2 != 0;
     let is_unicode = flags & 0x80 != 0;
-    if !has_link_info {
-        return None;
-    }
     let mut off = 76usize;
     if has_id_list {
         if bytes.len() < off + 2 {
@@ -177,6 +182,21 @@ pub fn parse_lnk_target(bytes: &[u8]) -> Option<PathBuf> {
         let id_size = u16::from_le_bytes(bytes[off..off + 2].try_into().ok()?) as usize;
         off += 2 + id_size;
     }
+    // 先试 LinkInfo 的 LocalBasePath。
+    if has_link_info {
+        if let Some(target) = link_info_target(bytes, off, is_unicode) {
+            return Some(expand_env_vars(&target));
+        }
+    }
+    // 回退：StringData 里的相对路径（需基准目录才有意义）。
+    let base = base_dir?;
+    let rel = string_data_relative_path(bytes, off, has_link_info, flags, is_unicode)?;
+    let expanded = expand_env_vars(&rel);
+    Some(base.join(expanded))
+}
+
+/// 从 LinkInfo 里读 LocalBasePath（Unicode 优先）。拿不到返回 None。
+fn link_info_target(bytes: &[u8], off: usize, is_unicode: bool) -> Option<String> {
     // LinkInfo 至少 28 字节（到 CommonPathSuffixOffset 为止）。
     if bytes.len() < off + 28 {
         return None;
@@ -230,21 +250,120 @@ pub fn parse_lnk_target(bytes: &[u8]) -> Option<PathBuf> {
     if text.trim().is_empty() {
         return None;
     }
-    Some(PathBuf::from(text))
+    Some(text)
+}
+
+/// 从 StringData 里读相对路径（RelativePath，flags 0x8）。
+/// StringData 跟在 LinkInfo 后面，按 flags 顺序出现：Name(0x4)、
+/// RelativePath(0x8)、WorkingDir(0x10)、Arguments(0x20)、
+/// IconLocation(0x40)；每个都是 CountCharacters(u16) + 对应编码的字符串。
+fn string_data_relative_path(
+    bytes: &[u8],
+    mut off: usize,
+    has_link_info: bool,
+    flags: u32,
+    is_unicode: bool,
+) -> Option<String> {
+    if has_link_info {
+        if bytes.len() < off + 4 {
+            return None;
+        }
+        let size = u32::from_le_bytes(bytes[off..off + 4].try_into().ok()?) as usize;
+        off += size;
+    }
+    for flag in [0x4u32, 0x8, 0x10, 0x20, 0x40] {
+        if flags & flag == 0 {
+            continue;
+        }
+        if bytes.len() < off + 2 {
+            return None;
+        }
+        let count = u16::from_le_bytes(bytes[off..off + 2].try_into().ok()?) as usize;
+        off += 2;
+        let text = if is_unicode {
+            let byte_len = count.saturating_mul(2);
+            if bytes.len() < off + byte_len {
+                return None;
+            }
+            let units: Vec<u16> = (0..count)
+                .map(|i| u16::from_le_bytes([bytes[off + i * 2], bytes[off + i * 2 + 1]]))
+                .collect();
+            off += byte_len;
+            String::from_utf16_lossy(&units)
+        } else {
+            if bytes.len() < off + count {
+                return None;
+            }
+            let s = String::from_utf8_lossy(&bytes[off..off + count]).into_owned();
+            off += count;
+            s
+        };
+        if flag == 0x8 {
+            if text.trim().is_empty() {
+                return None;
+            }
+            return Some(text);
+        }
+    }
+    None
+}
+
+/// 展开路径里的 %VAR% 环境变量（如 %ProgramFiles%）；找不到的变量原样保留。
+fn expand_env_vars(path: &str) -> PathBuf {
+    let mut out = String::with_capacity(path.len());
+    let mut rest = path;
+    loop {
+        let Some(start) = rest.find('%') else {
+            out.push_str(rest);
+            break;
+        };
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('%') else {
+            out.push_str(rest);
+            break;
+        };
+        if end == 0 {
+            // "%%"：原样保留一个 %，跳过第二个。
+            out.push_str(&rest[..start + 1]);
+            rest = &after[1..];
+            continue;
+        }
+        let name = &after[..end];
+        out.push_str(&rest[..start]);
+        match std::env::var(name) {
+            Ok(v) => out.push_str(&v),
+            Err(_) => {
+                out.push('%');
+                out.push_str(name);
+                out.push('%');
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    PathBuf::from(out)
+}
+
+/// 一次 .lnk 收集的回执：解析出的（快捷方式名去后缀，目标路径）与计数
+///（读到的 .lnk 文件数、解析出目标的个数——空结果时定位用）。
+#[derive(Debug, Clone, Default)]
+pub struct LnkCollection {
+    pub targets: Vec<(String, PathBuf)>,
+    pub lnk_found: usize,
+    pub lnk_parsed: usize,
 }
 
 /// 递归收集给定目录下的 .lnk 快捷方式（深度最多 4 层，覆盖开始菜单的
-/// 子文件夹），返回（快捷方式名去后缀，目标路径）。纯函数，本机可测；
-/// 目标是否存在、是不是 .exe 由调用方（Windows 扫描分支）再筛。
-pub fn collect_lnk_targets(dirs: &[PathBuf]) -> Vec<(String, PathBuf)> {
-    let mut out = Vec::new();
+/// 子文件夹）。纯函数，本机可测；目标是否存在、是不是 .exe 由调用方
+/// （Windows 扫描分支）再筛。相对路径按快捷方式所在目录解析。
+pub fn collect_lnk_targets(dirs: &[PathBuf]) -> LnkCollection {
+    let mut out = LnkCollection::default();
     for dir in dirs {
         collect_lnk_in(dir, 0, &mut out);
     }
     out
 }
 
-fn collect_lnk_in(dir: &Path, depth: usize, out: &mut Vec<(String, PathBuf)>) {
+fn collect_lnk_in(dir: &Path, depth: usize, out: &mut LnkCollection) {
     if depth > 4 {
         return;
     }
@@ -262,12 +381,15 @@ fn collect_lnk_in(dir: &Path, depth: usize, out: &mut Vec<(String, PathBuf)>) {
             .unwrap_or(false)
         {
             if let Ok(bytes) = std::fs::read(&path) {
-                if let Some(target) = parse_lnk_target(&bytes) {
+                out.lnk_found += 1;
+                let base = path.parent().map(|p| p.to_path_buf());
+                if let Some(target) = parse_lnk_target_with_base(&bytes, base.as_deref()) {
+                    out.lnk_parsed += 1;
                     let name = path
                         .file_stem()
                         .map(|s| s.to_string_lossy().to_string())
                         .unwrap_or_default();
-                    out.push((name, target));
+                    out.targets.push((name, target));
                 }
             }
         }
@@ -374,14 +496,24 @@ fn find_icon(app_path: &Path) -> Option<PathBuf> {
     icns.into_iter().next()
 }
 
-/// 扫描给定目录列表：macOS 上每目录直属的 `.app` + 一层子目录里的
-/// `.app`（覆盖 Utilities 等子目录）；Windows 上递归收集 .lnk 快捷方式
-/// 并解析出目标 .exe。结果按显示名排序；同 bundle id 去重
+/// 一次扫描的完整回执：应用列表 + 统计（空结果也能定位：扫了几个目录、
+/// 几个快捷方式、解析出几个目标）。
+#[derive(Debug, Clone, Serialize)]
+pub struct ScanReport {
+    pub apps: Vec<ScannedApp>,
+    pub dirs: Vec<String>,
+    pub lnk_found: usize,
+    pub lnk_parsed: usize,
+}
+
+/// 扫描给定目录列表并带回统计：macOS 上每目录直属的 `.app` + 一层子目录
+/// 里的 `.app`（覆盖 Utilities 等子目录）；Windows 上递归收集 .lnk 快捷
+/// 方式并解析出目标 .exe。结果按显示名排序；同 bundle id 去重
 ///（保留先扫到的那条）。
-pub fn scan_dirs(dirs: &[PathBuf]) -> Vec<ScannedApp> {
+pub fn scan_dirs_with_report(dirs: &[PathBuf]) -> ScanReport {
     #[cfg(target_os = "windows")]
     {
-        return scan_windows_dirs(dirs);
+        return scan_windows_dirs_with_report(dirs);
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -391,17 +523,28 @@ pub fn scan_dirs(dirs: &[PathBuf]) -> Vec<ScannedApp> {
             scan_one_level(dir, &mut out, &mut seen);
         }
         out.sort_by(|a, b| a.display_name.cmp(&b.display_name));
-        out
+        ScanReport {
+            apps: out,
+            dirs: dirs.iter().map(|d| d.display().to_string()).collect(),
+            lnk_found: 0,
+            lnk_parsed: 0,
+        }
     }
+}
+
+/// 扫描给定目录列表（只要应用列表；要统计用 [`scan_dirs_with_report`]）。
+pub fn scan_dirs(dirs: &[PathBuf]) -> Vec<ScannedApp> {
+    scan_dirs_with_report(dirs).apps
 }
 
 /// Windows 扫描：.lnk 目标必须是真实存在的 .exe；显示名优先用快捷方式
 /// 名（比 exe 文件名更像用户认识的名字，如“Google Chrome”）。
 #[cfg(target_os = "windows")]
-fn scan_windows_dirs(dirs: &[PathBuf]) -> Vec<ScannedApp> {
+fn scan_windows_dirs_with_report(dirs: &[PathBuf]) -> ScanReport {
+    let collection = collect_lnk_targets(dirs);
     let mut out: Vec<ScannedApp> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
-    for (name, target) in collect_lnk_targets(dirs) {
+    for (name, target) in collection.targets {
         if !target.exists() {
             continue;
         }
@@ -423,7 +566,12 @@ fn scan_windows_dirs(dirs: &[PathBuf]) -> Vec<ScannedApp> {
         }
     }
     out.sort_by(|a, b| a.display_name.cmp(&b.display_name));
-    out
+    ScanReport {
+        apps: out,
+        dirs: dirs.iter().map(|d| d.display().to_string()).collect(),
+        lnk_found: collection.lnk_found,
+        lnk_parsed: collection.lnk_parsed,
+    }
 }
 
 /// 只在非 Windows 平台用（Windows 扫描走 .lnk 收集）。
@@ -673,11 +821,56 @@ mod tests {
     #[test]
     fn collect_lnk_targets_walks_fixture_start_menu() {
         let found = collect_lnk_targets(&[start_menu_fixtures()]);
-        assert_eq!(found.len(), 2, "expected 2 lnk targets, got {found:?}");
-        assert!(found.iter().any(|(n, t)| n == "Cursor"
+        assert_eq!(found.targets.len(), 2, "expected 2 lnk targets, got {found:?}");
+        assert_eq!(found.lnk_found, 2);
+        assert_eq!(found.lnk_parsed, 2);
+        assert!(found.targets.iter().any(|(n, t)| n == "Cursor"
             && t == Path::new(r"C:\Program Files\Cursor\Cursor.exe")));
-        assert!(found.iter().any(|(n, t)| n == "Notepad++"
+        assert!(found.targets.iter().any(|(n, t)| n == "Notepad++"
             && t == Path::new(r"C:\Program Files\Notepad++\notepad++.exe")));
+    }
+
+    #[test]
+    fn parse_lnk_target_falls_back_to_relative_path() {
+        // 手工造一个只有 StringData 相对路径的 .lnk（无 LinkInfo）：
+        // flags = HasRelativePath(0x8) | IsUnicode(0x80)，相对路径 sub\Cursor.exe。
+        let rel = r"sub\Cursor.exe";
+        let mut bytes = vec![0u8; 76];
+        bytes[0..4].copy_from_slice(&76u32.to_le_bytes());
+        bytes[20..24].copy_from_slice(&0x88u32.to_le_bytes());
+        let units: Vec<u16> = rel.encode_utf16().collect();
+        bytes.extend_from_slice(&(units.len() as u16).to_le_bytes());
+        for u in units {
+            bytes.extend_from_slice(&u.to_le_bytes());
+        }
+        // 无基准目录时相对路径解析不出东西。
+        assert!(parse_lnk_target(&bytes).is_none());
+        // 有基准目录时按快捷方式所在目录解析（join 用本机分隔符，
+        // Windows 上就是反斜杠；这里只断言相对路径被正确拼上去）。
+        let base = Path::new(r"C:\StartMenu\Programs");
+        assert_eq!(
+            parse_lnk_target_with_base(&bytes, Some(base)),
+            Some(base.join(rel))
+        );
+    }
+
+    #[test]
+    fn expand_env_vars_expands_known_vars() {
+        std::env::set_var("BAIZE_TEST_EXPAND", r"C:\Program Files");
+        assert_eq!(
+            expand_env_vars(r"%BAIZE_TEST_EXPAND%\Cursor\Cursor.exe"),
+            PathBuf::from(r"C:\Program Files\Cursor\Cursor.exe")
+        );
+        // 找不到的变量原样保留；没有 % 时原样返回。
+        assert_eq!(
+            expand_env_vars(r"%BAIZE_TEST_NO_SUCH_VAR%\x.exe"),
+            PathBuf::from(r"%BAIZE_TEST_NO_SUCH_VAR%\x.exe")
+        );
+        assert_eq!(
+            expand_env_vars(r"C:\plain\path.exe"),
+            PathBuf::from(r"C:\plain\path.exe")
+        );
+        std::env::remove_var("BAIZE_TEST_EXPAND");
     }
 
     #[test]

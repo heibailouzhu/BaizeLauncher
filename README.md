@@ -108,7 +108,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-流程见 `.github/workflows/release.yml`：Mac 任务在 `macos-latest` 上编 `.dmg`，Windows 任务在 `windows-latest` 上编 NSIS 安装包，两个都成功后由 release 任务建 Release、把两个安装包挂上去（文件名里的空格会先去掉），更新说明按提交记录自动生成。
+流程见 `.github/workflows/release.yml`：Mac 任务在 `macos-latest` 上编 `.dmg`，Windows 任务在 `windows-latest` 上编 NSIS 安装包和一个免安装的便携版 exe（`BaizeLauncher_<版本>_x64.exe`，双击直接运行，需本机有 WebView2，Win10/11 自带 Edge 即有），三个都成功后由 release 任务建 Release、把安装包挂上去（文件名里的空格会先去掉），更新说明按提交记录自动生成。
 
 注意两点：tag 的版本号必须和 `src-tauri/tauri.conf.json` 里的 `version` 一致，不一致会在构建开头报错停掉；打出来的包没有签名与公证，Mac 上首次打开仍需右键 → 打开。
 
