@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""Fake app executable: write env to $FAKE_ENV_OUT, then wait for SIGTERM.
+Process cmdline keeps the .app executable path so pgrep -f can find it;
+default SIGTERM kills it."""
+import os, signal
+out = os.environ.get("FAKE_ENV_OUT")
+if out:
+    with open(out, "w") as f:
+        for k in sorted(os.environ):
+            f.write(k + "=" + os.environ[k] + "\n")
+signal.pause()

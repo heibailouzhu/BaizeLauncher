@@ -1,0 +1,745 @@
+/* Baize Launcher — macOS 风格（浅色 / 深色跟系统）。
+   系统字体、左侧边栏 + 右侧内容、圆角卡片、蓝色主操作。 */
+
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  color-scheme: light;
+  --bg: #f5f5f7;
+  --surface: #ffffff;
+  --surface-2: #f5f5f7;
+  --text: #1d1d1f;
+  --text-2: #6e6e73;
+  --text-3: #86868b;
+  --border: #e5e5ea;
+  --border-strong: #d2d2d7;
+  --accent: #0071e3;
+  --accent-hover: #0077ed;
+  --accent-active: #006edb;
+  --accent-text: #ffffff;
+  --danger: #d70015;
+  --danger-bg: #fff2f2;
+  --success: #30a46c;
+  --success-bg: #e7f6ee;
+  --warn-bg: #fff8e6;
+  --warn-border: #f5d67b;
+  --pill-bg: #f5f5f7;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 4px 16px rgba(0, 0, 0, 0.05);
+  --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.1);
+  --sidebar-bg: #ececf0;
+  --sidebar-border: #e0e0e5;
+  --code-bg: #f5f5f7;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #1c1c1e;
+    --surface: #2c2c2e;
+    --surface-2: #3a3a3c;
+    --text: #f5f5f7;
+    --text-2: #a1a1a6;
+    --text-3: #86868b;
+    --border: #38383a;
+    --border-strong: #48484a;
+    --accent: #0a84ff;
+    --accent-hover: #409cff;
+    --accent-active: #0a84ff;
+    --accent-text: #ffffff;
+    --danger: #ff6961;
+    --danger-bg: #3a2323;
+    --success: #30d158;
+    --success-bg: #1e3a28;
+    --warn-bg: #3a3013;
+    --warn-border: #6b5a1e;
+    --pill-bg: #3a3a3c;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.25);
+    --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.4);
+    --sidebar-bg: #232326;
+    --sidebar-border: #333336;
+    --code-bg: #1c1c1e;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* ---------- 布局：左侧边栏 + 右侧内容 ---------- */
+.shell {
+  display: flex;
+  align-items: stretch;
+  min-height: 100vh;
+}
+
+/* 侧边栏：macOS 侧栏风，固定 220px，全高粘住 */
+.sidebar {
+  width: 220px;
+  flex: none;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 12px 16px;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--sidebar-border);
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 8px 16px;
+}
+
+/* 品牌图标：白泽应用图标（src/assets/baize-icon.png），36px 圆角 9px */
+.brand-mark-img {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  user-select: none;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.brand-text h1 {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin: 0;
+  white-space: nowrap;
+}
+
+/* 边栏底部状态小卡片：数据随列表刷新更新（运行中的应用数、代理档案数） */
+.sidebar-status {
+  margin-top: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sidebar-status-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+  letter-spacing: 0.02em;
+}
+
+.sidebar-status-text {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+/* 状态卡片两行：每行一个数字，数字绿色加粗 */
+.sidebar-status-text .status-line {
+  display: block;
+}
+
+.status-num {
+  color: var(--success);
+  font-weight: 700;
+}
+
+.sidebar-foot {
+  padding: 12px 8px 0;
+}
+
+/* 侧边栏导航：3 项，图标 + 文字，激活态蓝底浅 + 蓝字 */
+.side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 导航图标是实心彩色造型（应用=蓝四格、代理=绿地球、日志=橙文档），
+   颜色是图标自带的，不跟激活态走；激活态只改底色与文字颜色。 */
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.nav-item svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.nav-item:hover:not(.active) {
+  background: rgba(120, 120, 128, 0.12);
+  color: var(--text);
+}
+
+.nav-item.active {
+  background: rgba(0, 113, 227, 0.1);
+  color: var(--accent);
+}
+
+/* 后端状态 pill */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 8px;
+  border-radius: 999px;
+  background: var(--pill-bg);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.status-pill.ok {
+  color: var(--success);
+}
+
+.status-pill.bad {
+  color: var(--danger);
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--text-3);
+}
+
+.dot-green {
+  background: var(--success);
+  box-shadow: 0 0 0 3px rgba(48, 164, 108, 0.18);
+}
+
+.dot-red {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px rgba(215, 0, 21, 0.15);
+}
+
+.dot-gray {
+  background: var(--text-3);
+}
+
+/* ---------- 主区（右侧内容） ---------- */
+#app {
+  flex: 1;
+  min-width: 0;
+  max-width: 880px;
+  padding: 24px 28px 48px;
+}
+
+/* 视图标题：每页顶部一行标题 + 一行说明；带操作按钮的标题行
+   （如代理管理右上角的「添加代理」）用 flex 把按钮推到右端 */
+.view-head {
+  margin: 2px 0 16px;
+}
+
+.view-head.with-action {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.view-head h2 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin: 0 0 4px;
+}
+
+.view-head p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.muted {
+  color: var(--text-2);
+}
+
+.small {
+  font-size: 12px;
+}
+
+.error {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border: 1px solid var(--warn-border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin: 0 0 14px;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.row input[type="search"],
+.row input[type="text"],
+.row input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- 表单控件 ---------- */
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: 14px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-sizing: border-box;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.18);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-3);
+}
+
+/* 搜索框：放大镜 + 圆角 */
+.search-input {
+  padding-left: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='%2386868b' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cline x1='16.5' y1='16.5' x2='21' y2='21'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 11px center;
+  border-radius: 10px;
+}
+
+#app-search,
+#scan-search {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- 按钮 ---------- */
+button {
+  cursor: pointer;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 8px 14px;
+  font-size: 14px;
+  font-weight: 500;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
+}
+
+button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+button.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: transparent;
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+button.primary:active:not(:disabled) {
+  background: var(--accent-active);
+}
+
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: transparent;
+}
+
+button.danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+}
+
+button.ghost {
+  border-color: transparent;
+  background: none;
+  color: var(--accent);
+}
+
+button.ghost:hover:not(:disabled) {
+  background: rgba(0, 113, 227, 0.08);
+}
+
+/* 启动按钮 44px 高（简化版规范） */
+button.big {
+  height: 44px;
+  min-width: 96px;
+  font-size: 16px;
+  font-weight: 600;
+  padding: 0 22px;
+  border-radius: 11px;
+  box-shadow: 0 1px 3px rgba(0, 113, 227, 0.3);
+}
+
+/* ---------- 列表 ---------- */
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.app-list,
+.profile-list,
+.scan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.app-row,
+.profile-row,
+.scan-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 16px;
+  box-shadow: var(--shadow);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.app-row:hover,
+.profile-row:hover,
+.scan-row:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.08);
+}
+
+/* 首字母圆角方块图标（main.ts 按名字哈希给渐变背景） */
+.app-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 700;
+  color: #ffffff;
+  background: linear-gradient(135deg, #0a84ff, #5e5ce6);
+  letter-spacing: 0;
+  user-select: none;
+}
+
+.app-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.app-name {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--text);
+}
+
+.app-name:hover {
+  background: none;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+/* 状态 pill 徽标 */
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--pill-bg);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.pill .dot {
+  width: 6px;
+  height: 6px;
+}
+
+.pill-green {
+  color: var(--success);
+  background: var(--success-bg);
+  border-color: transparent;
+}
+
+.pill-amber {
+  color: #9a6700;
+  background: var(--warn-bg);
+  border-color: transparent;
+}
+
+@media (prefers-color-scheme: dark) {
+  .pill-amber {
+    color: #ffd60a;
+  }
+}
+
+/* 空状态居中 */
+.empty-state {
+  text-align: center;
+  padding: 48px 20px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+/* ---------- 配置页 ---------- */
+.sticky-bar {
+  position: sticky;
+  top: 12px;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  box-shadow: var(--shadow);
+}
+
+.sticky-bar .spacer {
+  flex: 1;
+}
+
+/* 代理档案弹窗里的表单：去掉整屏卡片后的默认外边距影响 */
+#profile-form .row:last-of-type {
+  margin-bottom: 0;
+}
+
+.sticky-bar strong {
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+
+.config-body {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow);
+}
+
+.config-body h3 {
+  font-size: 14px;
+  margin: 18px 0 8px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  flex: 1;
+}
+
+.field > span {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.field.check {
+  justify-content: flex-end;
+}
+
+details {
+  border-top: 1px solid var(--border);
+  margin: 16px 0;
+  padding-top: 12px;
+}
+
+details summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 4px 0;
+  color: var(--text);
+}
+
+pre {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  overflow: auto;
+  font-size: 13px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--text);
+}
+
+.probe-result {
+  background: var(--success-bg);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: var(--text);
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px 20px;
+  margin-top: 16px;
+  box-shadow: var(--shadow);
+}
+
+.card h2 {
+  margin: 0 0 14px;
+  font-size: 16px;
+}
+
+/* ---------- 日志 ---------- */
+.log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.log-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  box-shadow: var(--shadow);
+}
+
+/* ---------- 弹窗 ---------- */
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 8vh;
+  z-index: 50;
+}
+
+.modal[hidden] {
+  display: none;
+}
+
+.modal-card {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 20px;
+  width: min(680px, 92vw);
+  max-height: 80vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--shadow-lg);
+}
+
+.modal-card h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.scan-list {
+  max-height: 300px;
+  overflow: auto;
+}
+
+.drop-zone {
+  border: 2px dashed var(--border-strong);
+  border-radius: 12px;
+  padding: 18px;
+  text-align: center;
+  color: var(--text-2);
+  font-size: 13px;
+}

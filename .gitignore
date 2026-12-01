@@ -1,0 +1,26 @@
+# 依赖与构建产物
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+target/
+
+# 开发期数据（本地库、日志、开发期密钥 fallback 文件，绝不提交）
+.dev-data/
+keychain-dev.json
+**/keychain-dev.json
+*.db
+*.db-wal
+*.db-shm
+*.log
+logs/
+
+# macOS
+.DS_Store
+*.dmg
+
+# 编辑器 / 工具
+.vscode/
+.idea/
+*.swp
+*.swo

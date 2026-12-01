@@ -1,0 +1,46 @@
+[package]
+name = "baize-launcher"
+version = "0.1.0"
+edition = "2021"
+description = "Baize Launcher — Mac 独立代理启动器（Tauri v2）。Phase 0：脚手架 + SQLite"
+license = "MIT"
+
+[lib]
+name = "baize_launcher"
+path = "src/lib.rs"
+
+[[bin]]
+name = "baize-launcher"
+path = "src/main.rs"
+
+# Feature 设计（沿用白泽云庭的诚实构建分层）：
+# - 默认 feature `tauri-app`：完整 Tauri v2 应用，需要系统 WebView
+#   （macOS 上是系统 WebView；Linux 上需要 libwebkit2gtk）。
+# - `--no-default-features`：只编译核心逻辑（SQLite / 翻译 / 脱敏 /
+#   Keychain 抽象）+ dev CLI，本 Linux VM 上不需要任何系统 WebView
+#   依赖即可跑全部测试。完整 Tauri 应用的运行与打包须在 Mac 真机核。
+[features]
+default = ["tauri-app"]
+tauri-app = ["dep:tauri", "dep:tauri-build"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+uuid = { version = "1", features = ["v4"] }
+chrono = "0.4"
+thiserror = "2"
+anyhow = "1"
+tauri = { version = "2", optional = true }
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true }
+
+# Windows 专属：凭据管理器（windows-sys Cred*）与进程发现（sysinfo）。
+# 只在 Windows 目标上解析与编译；Linux/macOS 构建不受影响。
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
+sysinfo = "0.32"
+
+[dev-dependencies]
+tempfile = "3"

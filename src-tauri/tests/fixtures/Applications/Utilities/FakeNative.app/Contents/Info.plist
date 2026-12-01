@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>FakeNative</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.example.fakenative</string>
+    <key>CFBundleExecutable</key>
+    <string>FakeNative</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+</dict>
+</plist>

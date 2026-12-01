@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Baize Launcher</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div class="shell">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <img class="brand-mark-img" src="/src/assets/baize-icon.png" alt="白泽" />
+        <div class="brand-text">
+          <h1>Baize Launcher</h1>
+        </div>
+      </div>
+      <nav class="side-nav" aria-label="主导航">
+        <button id="tab-apps" type="button" class="nav-item active"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2" fill="#0a84ff"/><rect x="13" y="3" width="8" height="8" rx="2" fill="#64d2ff"/><rect x="3" y="13" width="8" height="8" rx="2" fill="#64d2ff"/><rect x="13" y="13" width="8" height="8" rx="2" fill="#0a84ff"/></svg>应用管理</button>
+        <button id="tab-profiles" type="button" class="nav-item"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#30a46c"/><path d="M3 12h18" stroke="#ffffff" stroke-width="1.6"/><ellipse cx="12" cy="12" rx="4" ry="9" fill="none" stroke="#ffffff" stroke-width="1.6"/></svg>代理管理</button>
+        <button id="tab-logs" type="button" class="nav-item"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3" fill="#ff9f0a"/><path d="M8 8h8M8 12h8M8 16h5" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/></svg>运行日志</button>
+      </nav>
+      <div class="sidebar-status">
+        <span class="sidebar-status-title">当前状态</span>
+        <span id="sidebar-status-text" class="sidebar-status-text"><span class="status-line">运行应用：<b class="status-num">0</b> 个</span><span class="status-line">代理配置：<b class="status-num">0</b> 个</span></span>
+      </div>
+      <div class="sidebar-foot"><span id="backend-status" class="status-pill"><span class="dot dot-gray"></span>检测中…</span></div>
+    </aside>
+
+    <main id="app">
+      <p id="error" class="error" hidden></p>
+
+      <!-- ============ 应用列表 ============ -->
+      <section id="view-apps" class="view">
+        <div class="view-head">
+          <h2>应用管理</h2>
+          <p class="muted">添加应用、绑定代理，一键启动。</p>
+        </div>
+        <div class="row">
+          <input id="app-search" type="search" class="search-input" placeholder="搜索已添加应用（名称 / bundle id）" />
+          <button id="add-app-btn" type="button" class="primary">添加应用</button>
+        </div>
+        <ul id="app-list" class="app-list"></ul>
+        <p id="app-empty" class="muted empty-state" hidden>还没有添加应用。点「添加应用」扫描 /Applications 或拖入 .app。</p>
+      </section>
+
+      <!-- ============ 应用配置 ============ -->
+      <section id="view-config" class="view" hidden>
+        <div class="sticky-bar">
+          <button id="config-back" type="button" class="ghost">← 应用</button>
+          <span id="config-icon" class="app-icon"></span>
+          <strong id="config-name">应用</strong>
+          <span id="config-running" class="muted"></span>
+          <span class="spacer"></span>
+          <button id="probe-btn" type="button">测试代理</button>
+          <button id="launch-btn" type="button" class="primary big">启动</button>
+        </div>
+        <div class="config-body">
+          <label class="field">
+            <span>代理档案</span>
+            <select id="config-profile"></select>
+          </label>
+          <p class="muted small">「测试代理」测两段：① 代理端口 TCP 是否可达；② 子进程环境里有没有预期的代理变量、启动参数有没有原样传入。</p>
+          <p id="probe-result" class="probe-result" hidden></p>
+          <details id="advanced">
+            <summary>高级设置（自定义 / 生效预览）</summary>
+            <p class="muted small">默认已注入 6 个 proxy 环境变量（http_proxy / HTTP_PROXY / https_proxy / HTTPS_PROXY / all_proxy / ALL_PROXY）与 2 个 noproxy 变量（NO_PROXY / no_proxy）。</p>
+            <label class="field check"><span><input id="opt-proxy-server" type="checkbox" checked /> 添加 --proxy-server 参数（按所选代理档案自动生成）</span></label>
+            <p class="muted small">勾选后按所选档案自动生成 --proxy-server，不用手填；取消勾选则只注环境变量。</p>
+            <label class="field"><span>自定义环境变量（JSON 对象，如 {"MY_FLAG":"1"}）</span>
+              <textarea id="custom-env" rows="3" spellcheck="false">{}</textarea></label>
+            <label class="field"><span>自定义启动参数（每行一个）</span>
+              <textarea id="custom-args" rows="3" spellcheck="false" placeholder="--disable-gpu"></textarea></label>
+            <h3>生效预览（已脱敏，密码永不显示）</h3>
+            <pre id="preview-env"></pre>
+            <pre id="preview-args"></pre>
+            <h3>完整启动命令</h3>
+            <pre id="command-preview"></pre>
+          </details>
+          <div class="row">
+            <button id="save-config-btn" type="button" class="primary">保存</button>
+            <button id="remove-app-btn" type="button" class="danger">移除应用</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 代理档案 ============ -->
+      <section id="view-profiles" class="view" hidden>
+        <div class="view-head with-action">
+          <div>
+            <h2>代理管理</h2>
+            <p class="muted">新建、编辑、测通代理档案，密码只存 Keychain。</p>
+          </div>
+          <span class="spacer"></span>
+          <button id="add-profile-btn" type="button" class="primary">添加代理</button>
+        </div>
+        <ul id="profile-list" class="profile-list"></ul>
+        <p id="profile-empty" class="muted empty-state" hidden>还没有代理档案。新建一份指向本机 Clash 等代理端口的档案。</p>
+      </section>
+
+      <!-- ============ 日志 ============ -->
+      <section id="view-logs" class="view" hidden>
+        <div class="view-head">
+          <h2>运行日志</h2>
+          <p class="muted">启动与测通记录，保留 90 天。</p>
+        </div>
+        <div class="row">
+          <select id="log-filter"><option value="">全部应用</option></select>
+          <button id="prune-logs-btn" type="button">清空过期日志</button>
+        </div>
+        <ul id="log-list" class="log-list"></ul>
+        <p id="log-empty" class="muted empty-state" hidden>暂无日志。</p>
+      </section>
+    </main>
+    </div>
+
+    <!-- ============ 添加应用弹窗 ============ -->
+    <div id="add-modal" class="modal" hidden>
+      <div class="modal-card">
+        <h2>添加应用</h2>
+        <input id="scan-search" type="search" class="search-input" placeholder="搜索：显示名 / bundle id（子串匹配）" />
+        <p id="scan-hint" class="muted small">扫描 /Applications 与 ~/Applications（含 Utilities 等子目录，一层）。</p>
+        <ul id="scan-list" class="scan-list"></ul>
+        <div id="drop-zone" class="drop-zone">把 .app 拖到这里，或在下方粘贴/输入 .app 或可执行文件路径后点「手动添加」</div>
+        <div class="row">
+          <input id="manual-path" placeholder="/Applications/Cursor.app 或 /usr/local/bin/mytool" />
+          <button id="manual-add-btn" type="button">手动添加</button>
+        </div>
+        <p id="add-error" class="error" hidden></p>
+        <div class="row">
+          <button id="rescan-btn" type="button">重新扫描</button>
+          <button id="add-close-btn" type="button" class="primary">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ 通用确认弹窗（重启确认 / 移除应用确认共用，不用 window.confirm） ============ -->
+    <div id="confirm-modal" class="modal" hidden>
+      <div class="modal-card">
+        <h2 id="confirm-title">应用正在运行</h2>
+        <p id="confirm-text"></p>
+        <div class="row">
+          <button id="confirm-ok-btn" type="button" class="danger">退出并重新启动</button>
+          <button id="confirm-cancel-btn" type="button" class="primary">取消</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ 新建 / 编辑代理档案弹窗 ============ -->
+    <div id="profile-modal" class="modal" hidden>
+      <div class="modal-card">
+        <h2 id="profile-form-title">新建代理档案</h2>
+        <form id="profile-form">
+          <input id="pf-id" type="hidden" />
+          <label class="field"><span>名称</span><input id="pf-name" required placeholder="如：本机 Clash" /></label>
+          <div class="row">
+            <label class="field"><span>共享 / 专属</span>
+              <select id="pf-scope"><option value="shared">共享（多应用共用）</option><option value="dedicated">专属（只绑一个应用）</option></select></label>
+            <label class="field"><span>协议</span>
+              <select id="pf-protocol"><option value="http">http</option><option value="https">https</option><option value="socks5">socks5</option></select></label>
+          </div>
+          <div class="row">
+            <label class="field"><span>主机</span><input id="pf-host" required placeholder="127.0.0.1" /></label>
+            <label class="field"><span>端口</span><input id="pf-port" required inputmode="numeric" placeholder="7890" /></label>
+          </div>
+          <div class="row">
+            <label class="field"><span>用户名（可选）</span><input id="pf-username" autocomplete="off" /></label>
+            <label class="field"><span>密码（可选，存 Keychain；留空 = 不动）</span><input id="pf-password" type="password" autocomplete="off" /></label>
+          </div>
+          <div class="row">
+            <label class="field"><span>no_proxy（逗号分隔）</span><input id="pf-no-proxy" value="localhost,127.0.0.1,::1" /></label>
+            <label class="field check"><span><input id="pf-dns" type="checkbox" checked /> socks5 时用 socks5h（域名走代理端解析，默认开）</span></label>
+          </div>
+          <p id="profile-error" class="error" hidden></p>
+          <div class="row">
+            <button type="submit" class="primary">保存档案</button>
+            <button id="pf-reset" type="button">清空表单</button>
+            <button id="profile-close-btn" type="button">取消</button>
+          </div>
+          <p class="muted small">密码只写 Keychain（macOS）/ 开发期 fallback 文件，永不进数据库与日志；库里只存引用名。</p>
+        </form>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
