@@ -99,6 +99,19 @@ src-tauri\target\release\bundle\nsis\Baize Launcher_0.1.0_x64-setup.exe
 
 双击安装即可使用。Windows 上的限制与 macOS 同理：原生应用（走 WinHTTP/WinINet 的）不认注入的环境变量，只认系统代理；能推的是 Chromium/Electron 类应用和认环境变量的命令行工具。
 
+## 自动发版（GitHub Actions）
+
+推一个 `v` 开头的 tag，GitHub 就会自动发版，不用在本地两台机器上各打一遍：
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+流程见 `.github/workflows/release.yml`：Mac 任务在 `macos-latest` 上编 `.dmg`，Windows 任务在 `windows-latest` 上编 NSIS 安装包，两个都成功后由 release 任务建 Release、把两个安装包挂上去（文件名里的空格会先去掉），更新说明按提交记录自动生成。
+
+注意两点：tag 的版本号必须和 `src-tauri/tauri.conf.json` 里的 `version` 一致，不一致会在构建开头报错停掉；打出来的包没有签名与公证，Mac 上首次打开仍需右键 → 打开。
+
 ## 使用
 
 1. 先启动你自己的代理（如 Clash），记下协议、主机、端口。
