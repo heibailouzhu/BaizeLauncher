@@ -8,7 +8,13 @@
 # 注意：tag 的版本号必须和 src-tauri/tauri.conf.json 里的 version 一致，
 # 不一致会直接报错停掉（下面两个构建任务开头都有检查）。
 # 未签名：打出来的包没有 Apple Developer 签名与公证，Mac 上首次打开
-# 仍需右键 → 打开（见 README 未签名提示一节）。
+# 仍需右键 → 打开（见 README 下载一节的未签名提示）。
+# 关键设计：两个构建任务都先把包收进平铺的 staging/ 再上传（见“收集发布文件”）。
+# upload-artifact 会按多路径的公共父目录存文件，直接传两个不同目录的路径会
+# 把安装包嵌进 bundle/nsis/ 子目录，而 release 任务的 files: release-assets/*
+# 只匹配顶层——v0.1.1 就是这么丢了安装包（编出来了、也上传了，Release 里没有，
+# 全程还全绿）。平铺 staging/ 让 artifact 里就是三个平铺文件，release 任务
+# 再校验一次安装包确实在顶层。
 
 name: Release
 
@@ -53,10 +59,17 @@ jobs:
           for f in *.dmg; do mv "$f" "${f// /}"; done
           ls -la
 
+      # 收集发布文件：收进平铺的 staging/ 再上传（见文件头注释，防 artifact 嵌套）。
+      - name: 收集发布文件
+        run: |
+          mkdir -p staging
+          cp src-tauri/target/release/bundle/dmg/*.dmg staging/
+          ls -la staging
+
       - uses: actions/upload-artifact@v4
         with:
           name: BaizeLauncher-macOS
-          path: src-tauri/target/release/bundle/dmg/*.dmg
+          path: staging/*
           if-no-files-found: error
 
   build-windows:
@@ -103,12 +116,31 @@ jobs:
           Copy-Item src-tauri\target\release\baize-launcher.exe "src-tauri\target\release\BaizeLauncher_${tag}_x64.exe"
           Get-ChildItem src-tauri\target\release\BaizeLauncher_*_x64.exe
 
+      # 校验：安装包必须编出来，没编出来就直接失败。
+      # （注：v0.1.1 的丢包不在这一环——安装包当时编出来了，丢在 release 任务
+      # 的 files: release-assets/* 没匹配到嵌套目录，见文件头注释。这里只守住“编出来”。）
+      - name: 校验安装包已生成
+        shell: pwsh
+        run: |
+          Get-ChildItem src-tauri\target\release\bundle\nsis\
+          if (-not (Get-ChildItem src-tauri\target\release\bundle\nsis\*-setup.exe)) {
+            Write-Error "NSIS 安装包没编出来（bundle\nsis 下没有 *-setup.exe），停止发版，去 build 日志里看 nsis 那步"
+            exit 1
+          }
+
+      # 收集发布文件：收进平铺的 staging/ 再上传（见文件头注释，防 artifact 嵌套）。
+      - name: 收集发布文件
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path staging | Out-Null
+          Copy-Item src-tauri\target\release\bundle\nsis\*-setup.exe staging\
+          Copy-Item src-tauri\target\release\BaizeLauncher_*_x64.exe staging\
+          Get-ChildItem staging
+
       - uses: actions/upload-artifact@v4
         with:
           name: BaizeLauncher-Windows
-          path: |
-            src-tauri/target/release/bundle/nsis/*-setup.exe
-            src-tauri/target/release/BaizeLauncher_*_x64.exe
+          path: staging/*
           if-no-files-found: error
 
   release:
@@ -121,6 +153,17 @@ jobs:
           merge-multiple: true
 
       - run: ls -la release-assets
+
+      # 校验：安装包必须在 release-assets 顶层，没在就直接失败。
+      # v0.1.1 的教训：构建任务把安装包嵌进 bundle/nsis/ 子目录后，
+      # files: release-assets/* 匹配不到，Release 静悄悄少一个包，全程还全绿。
+      # 现在构建任务都用平铺 staging/ 上传，这里再守一道。
+      - name: 校验安装包已收到
+        run: |
+          if ! ls release-assets/*-setup.exe >/dev/null 2>&1; then
+            echo "::error::release-assets 里没有安装包（*-setup.exe），Release 会少一个包"
+            exit 1
+          fi
 
       - uses: softprops/action-gh-release@v2
         with:

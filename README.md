@@ -8,14 +8,14 @@
 
 ![应用管理](docs/screenshot.png)
 
-*应用管理：Antigravity、ChatGPT、Cursor、OpenCode 各绑一份“本机 clash”代理档案，测通后一键启动。*
-
 ## 下载
 
 最新版见 [Releases](https://github.com/heibailouzhu/BaizeLauncher/releases)：
 
 - macOS：`BaizeLauncher_<版本>_aarch64.dmg`（M 系列芯片；Intel 需打 universal 版，见[从源码构建](#从源码构建)）
 - Windows：`BaizeLauncher_<版本>_x64-setup.exe`（安装版）或 `BaizeLauncher_<版本>_x64.exe`（免安装便携版，需 WebView2，Win10/11 自带）
+
+未签名：Mac 首次打开需右键 → 打开（或 `xattr -cr /Applications/Baize\ Launcher.app`）。
 
 ## 使用
 
