@@ -17,8 +17,6 @@
 - macOS：`BaizeLauncher_<版本>_aarch64.dmg`（M 系列芯片；Intel 需打 universal 版，见[从源码构建](#从源码构建)）
 - Windows：`BaizeLauncher_<版本>_x64-setup.exe`（安装版）或 `BaizeLauncher_<版本>_x64.exe`（免安装便携版，需 WebView2，Win10/11 自带）
 
-未签名：Mac 首次打开需右键 → 打开（或 `xattr -cr /Applications/Baize\ Launcher.app`）；想彻底不弹警告，需 $99/年 Apple Developer 签名 + 公证。
-
 ## 使用
 
 1. 先启动你自己的代理（如 Clash），记下协议、主机、端口。
