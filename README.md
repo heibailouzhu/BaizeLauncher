@@ -61,6 +61,10 @@ powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1   # Windows�
 
 推 `v` 开头的 tag 会自动发版（见 `.github/workflows/release.yml`；tag 版本须与 `src-tauri/tauri.conf.json` 的 `version` 一致）。
 
+## 友链
+
+- [LINUX DO](https://linux.do) —— 本项目在此分享，感谢佬友们的反馈。
+
 ## 许可证
 
 MIT，见 [LICENSE](LICENSE)。
